@@ -5,15 +5,15 @@
 ;; Author: 7696122
 ;; Maintainer: 7696122
 ;; Created: Thu Oct 31 21:33:34 2013 (+0900)
-;; Version: 0.0.6
-;; Package-Requires: ()
+;; Version: 0.0.7
+;; Package-Requires: ((emacs "24.3"))
 ;; Last-Updated: Tue Apr 29 22:35:48 2014 (+0900)
 ;;           By: 7696122
 ;;     Update #: 403
 ;; URL: https://github.com/7696122/smart-cursor-color/
 ;; Doc URL: http://7696122.github.io/smart-cursor-color/
 ;; Keywords: cursor, color, face
-;; Compatibility: GNU Emacs: 24.x
+;; Compatibility: GNU Emacs: 24.3+
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
@@ -68,64 +68,120 @@
 ;;
 ;;; Code:
 
+(require 'cl-lib)
+
+(defgroup smart-cursor-color nil
+  "Dynamically change cursor color to match foreground at point."
+  :group 'cursor)
+
+(defcustom scc--ignore-modes '(org-agenda-mode)
+  "List of major modes in which cursor color should not be changed."
+  :type '(repeat symbol)
+  :group 'smart-cursor-color)
+
 (defvar scc--last-cursor-color nil
   "Current cursor color for smart-cursor-color-mode.")
 
 (defvar scc--default-cursor-color nil
-  "Default cursor color.  When picked foreground color is nil, use this.")
+  "Default cursor color. When picked foreground color is nil, use this.")
 
 (defvar scc--saved-cursor-color nil
-  "Saved cursor color.  When turn off smart-cursor-color-mode, restore origin cursor color.")
+  "Saved cursor color. When turning off smart-cursor-color-mode, restore original cursor color.")
 
-(defgroup smart-cursor-color nil
-  ""
-  :group 'cursor)
+(defvar scc--last-cursor-position nil
+  "Last position where cursor color was updated.")
 
-(defcustom scc--ignore-modes '(org-agenda-mode)
-  ""
-  :group 'smart-cursor-color)
+(defvar scc--last-redraw-time 0
+  "Time (float, `float-time') when cursor was last forced to redraw.")
 
-(defun scc--set-cursor-color ()
-  "Change cursor color dynamically."
-  (unless (member major-mode scc--ignore-modes)
-    (let ((picked-color (foreground-color-at-point)))
-      (if picked-color
-          (unless (eq picked-color scc--last-cursor-color)
-            (setq scc--last-cursor-color picked-color)
-            (set-cursor-color scc--last-cursor-color))
-        (unless (eq scc--default-cursor-color scc--last-cursor-color)
-          (setq scc--last-cursor-color scc--default-cursor-color)
-          (set-cursor-color scc--default-cursor-color))))))
+;; Safe face foreground retrieval
+(defun scc--face-foreground-safe (face)
+  "Return FACE foreground color string or nil. Errors are caught."
+  (when (and (symbolp face) (facep face))
+    (condition-case nil
+        (let ((c (face-foreground face nil t)))
+          (unless (eq c 'unspecified) c))
+      (error nil))))
+
+(defun scc--foreground-at-point ()
+  "Return a sensible foreground color at point, falling back to 'default."
+  (let* ((face-prop (get-text-property (point) 'face))
+         fg)
+    (cond
+     ((listp face-prop)
+      (setq fg
+            (cl-loop for f in face-prop
+                     for color = (scc--face-foreground-safe f)
+                     when color return color)))
+     ((symbolp face-prop)
+      (setq fg (scc--face-foreground-safe face-prop))))
+    (unless (and fg (not (eq fg 'unspecified)))
+      (setq fg (scc--face-foreground-safe 'default)))
+    fg))
+
+(defun scc--set-cursor-color-optimized ()
+  "Set cursor color to match foreground at point and ensure redraw in GUI Emacs.
+Ignores `scc--ignore-modes'. Rate-limited to avoid loops."
+  (condition-case nil
+      (unless (member major-mode scc--ignore-modes)
+        (let ((pos (point)))
+          (when (not (equal pos scc--last-cursor-position))
+            (setq scc--last-cursor-position pos)
+            (let ((fg (scc--foreground-at-point)))
+              (when (and fg (not (eq fg 'unspecified)))
+                (let ((now (float-time)))
+                  (when (> (- now scc--last-redraw-time) 0.03)
+                    (setq scc--last-redraw-time now)
+                    (setq scc--last-cursor-color fg)
+                    (set-cursor-color fg)
+                    (sit-for 0)
+                    (redisplay))))))))
+    (error nil)))
+
+(defun scc--update-in-selected-window ()
+  "Run `scc--set-cursor-color-optimized' in the currently selected window and redraw it."
+  (let ((win (selected-window)))
+    (when (window-live-p win)
+      (with-selected-window win
+        (scc--set-cursor-color-optimized))
+      (sit-for 0)
+      (when (window-live-p win)
+        (with-selected-window win (redisplay))))))
+
+(defun scc--on-window-selection-change (&rest _)
+  "Wrapper for window selection change to update cursor color."
+  (scc--update-in-selected-window))
 
 (defun scc--fix-global-hl-line-mode ()
-  "for global-hl-line-mode."
-  (if (and global-hl-line-mode
-           smart-cursor-color-mode)
-      (progn
-        (smart-cursor-color-mode -1)
-        (smart-cursor-color-mode +1))))
+  "Re-enable smart-cursor-color-mode if global-hl-line-mode toggled."
+  (when (and (bound-and-true-p global-hl-line-mode)
+             (bound-and-true-p smart-cursor-color-mode))
+    (smart-cursor-color-mode -1)
+    (smart-cursor-color-mode +1)))
 
-;; (defun scc--reset-cursor-color ()
-;;   ""
-;;   (set-cursor-color scc--default-cursor-color))
-
-(add-hook 'global-hl-line-mode-hook 'scc--fix-global-hl-line-mode)
+(add-hook 'global-hl-line-mode-hook #'scc--fix-global-hl-line-mode)
 
 ;;;###autoload
 (define-minor-mode smart-cursor-color-mode
-  "Dynamically changed cursor color at point's color."
-  :lighter " scc" :global t :group 'smart-cursor-color :require 'smart-cursor-color
+  "Dynamically change cursor color to match the foreground color at point.
+This is a global minor mode."
+  :lighter " scc" :global t :group 'smart-cursor-color
   (if smart-cursor-color-mode
       (progn
         (setq scc--default-cursor-color (frame-parameter nil 'foreground-color))
         (setq scc--saved-cursor-color (frame-parameter nil 'cursor-color))
-        (add-hook 'post-command-hook 'scc--set-cursor-color)
-        ;; (add-hook 'buffer-list-update-hook 'scc--reset-cursor-color)
-        )
-    (remove-hook 'post-command-hook 'scc--set-cursor-color)
-    ;; (remove-hook 'buffer-list-update-hook 'scc--reset-cursor-color)
-    (unless (equal (frame-parameter nil 'cursor-color) scc--saved-cursor-color)
-      (set-cursor-color scc--saved-cursor-color))))
+        (setq scc--last-cursor-position nil)
+        (setq scc--last-cursor-color scc--saved-cursor-color)
+        (add-hook 'post-command-hook #'scc--set-cursor-color-optimized)
+        (let ((win (selected-window)))
+          (when (window-live-p win)
+            (with-selected-window win
+              (scc--set-cursor-color-optimized)))))
+    (progn
+      (remove-hook 'post-command-hook #'scc--set-cursor-color-optimized)
+      (setq scc--last-cursor-position nil)
+      (unless (equal (frame-parameter nil 'cursor-color) scc--saved-cursor-color)
+        (set-cursor-color scc--saved-cursor-color)))))
 
 ;;;###autoload
 (defun turn-on-smart-cursor-color ()
