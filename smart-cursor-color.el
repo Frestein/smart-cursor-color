@@ -128,7 +128,7 @@ Ignores `scc--ignore-modes'. Rate-limited to avoid loops."
           (when (not (equal pos scc--last-cursor-position))
             (setq scc--last-cursor-position pos)
             (let ((fg (scc--foreground-at-point)))
-              (when (and fg (not (eq fg 'unspecified)))
+              (when (and fg (stringp fg) (not (eq fg 'unspecified)))
                 (let ((now (float-time)))
                   (when (> (- now scc--last-redraw-time) 0.03)
                     (setq scc--last-redraw-time now)
@@ -168,8 +168,10 @@ This is a global minor mode."
   :lighter " scc" :global t :group 'smart-cursor-color
   (if smart-cursor-color-mode
       (progn
-        (setq scc--default-cursor-color (frame-parameter nil 'foreground-color))
-        (setq scc--saved-cursor-color (frame-parameter nil 'cursor-color))
+        (setq scc--default-cursor-color
+              (or (frame-parameter nil 'foreground-color) "black"))
+        (setq scc--saved-cursor-color
+              (or (frame-parameter nil 'cursor-color) "black"))
         (setq scc--last-cursor-position nil)
         (setq scc--last-cursor-color scc--saved-cursor-color)
         (add-hook 'post-command-hook #'scc--set-cursor-color-optimized)
@@ -180,7 +182,8 @@ This is a global minor mode."
     (progn
       (remove-hook 'post-command-hook #'scc--set-cursor-color-optimized)
       (setq scc--last-cursor-position nil)
-      (unless (equal (frame-parameter nil 'cursor-color) scc--saved-cursor-color)
+      (when (and scc--saved-cursor-color (stringp scc--saved-cursor-color)
+                 (not (equal (frame-parameter nil 'cursor-color) scc--saved-cursor-color)))
         (set-cursor-color scc--saved-cursor-color)))))
 
 ;;;###autoload
