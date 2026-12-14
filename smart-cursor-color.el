@@ -8,7 +8,7 @@
 ;; Maintainer: Frestein <fresteinart@gmail.com>
 ;; Created: Thu Oct 31 21:33:34 2013 (+0900)
 ;; Version: 0.1.1
-;; Package-Requires: ((emacs "24.3"))
+;; Package-Requires: ((emacs "27.1"))
 ;; Keywords: frames faces convenience
 ;; URL: https://github.com/7696122/smart-cursor-color
 
@@ -249,16 +249,14 @@ Functions are treated as color setters because they may call
 (defun smart-cursor-color--install-hooks ()
   "Install hooks used by `smart-cursor-color-mode'."
   (add-hook 'post-command-hook #'smart-cursor-color--update)
-  (when (boundp 'window-selection-change-functions)
-    (add-hook 'window-selection-change-functions
-              #'smart-cursor-color--on-window-selection-change)))
+  (add-hook 'window-selection-change-functions
+            #'smart-cursor-color--on-window-selection-change))
 
 (defun smart-cursor-color--remove-hooks ()
   "Remove hooks used by `smart-cursor-color-mode'."
   (remove-hook 'post-command-hook #'smart-cursor-color--update)
-  (when (boundp 'window-selection-change-functions)
-    (remove-hook 'window-selection-change-functions
-                 #'smart-cursor-color--on-window-selection-change)))
+  (remove-hook 'window-selection-change-functions
+               #'smart-cursor-color--on-window-selection-change))
 
 ;;;###autoload
 (define-minor-mode smart-cursor-color-mode

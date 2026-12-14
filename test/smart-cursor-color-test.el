@@ -17,6 +17,11 @@
 (defvar evil-local-mode nil)
 (defvar evil-state nil)
 
+(unless (fboundp 'evil-state-property)
+  (defun evil-state-property (&rest _args)
+    "Stub for Evil's state property lookup in tests."
+    nil))
+
 (defface smart-cursor-color-test-red
   '((t :foreground "#ff0000"))
   "Red test face."
@@ -387,14 +392,12 @@
     (smart-cursor-color-test--with-graphic-frame
       (smart-cursor-color-mode 1)
       (should (memq #'smart-cursor-color--update post-command-hook))
-      (when (boundp 'window-selection-change-functions)
-        (should (memq #'smart-cursor-color--on-window-selection-change
-                      window-selection-change-functions)))
+      (should (memq #'smart-cursor-color--on-window-selection-change
+                    window-selection-change-functions))
       (smart-cursor-color-mode -1)
       (should-not (memq #'smart-cursor-color--update post-command-hook))
-      (when (boundp 'window-selection-change-functions)
-        (should-not (memq #'smart-cursor-color--on-window-selection-change
-                          window-selection-change-functions))))))
+      (should-not (memq #'smart-cursor-color--on-window-selection-change
+                        window-selection-change-functions)))))
 
 (provide 'smart-cursor-color-test)
 ;;; smart-cursor-color-test.el ends here

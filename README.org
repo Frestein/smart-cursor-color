@@ -9,7 +9,7 @@ Change the cursor color dynamically to match the foreground color of
 the character at point.  The mode works with =hl-line=, Evil and other
 packages that use faces and overlays.
 
-Requires Emacs 24.3 or later.
+Requires Emacs 27.1 or later.
 
 * Installation
 
