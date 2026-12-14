@@ -103,9 +103,9 @@ smart cursor color.
 
 - Changing the cursor color is only supported on graphical frames.  On
   text terminals the mode leaves the cursor alone.
-- The cursor color is set on the selected frame only.  When you use
-  several frames, each frame keeps the color it had when it was last
-  selected.
+- The cursor color is saved and restored per frame.  When you use
+  several frames, each frame gets back its own color when the mode is
+  disabled.
 - The color is resolved from faces and overlays, including `:inherit'
   in inline face plists.  Text that is made invisible by matching the
   background color falls back to the default foreground.

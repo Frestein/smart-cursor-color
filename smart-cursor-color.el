@@ -53,11 +53,10 @@ smart cursor color."
   :type 'boolean
   :group 'smart-cursor-color)
 
-(defvar smart-cursor-color--saved-cursor-color nil
-  "Cursor color saved when `smart-cursor-color-mode' was enabled.")
-
-(defvar smart-cursor-color--changed nil
-  "Non-nil when smart-cursor-color has changed the cursor color.")
+(defvar smart-cursor-color--saved-colors nil
+  "Alist of frames and their cursor colors before smart changes.
+Entries have the form (FRAME . COLOR), where COLOR can be nil if the
+frame had no explicit cursor color.")
 
 (defvar smart-cursor-color-mode nil
   "Non-nil if `smart-cursor-color-mode' is enabled.")
@@ -215,36 +214,52 @@ Functions are treated as color setters because they may call
        (smart-cursor-color--cursor-spec-has-color-p
         (evil-state-property evil-state :cursor t))))
 
-(defun smart-cursor-color--update ()
-  "Update the cursor color to match the foreground at point."
-  (with-demoted-errors "smart-cursor-color: %S"
-    (when (and smart-cursor-color-mode
-               (display-graphic-p)
-               (not (memq major-mode smart-cursor-color-ignore-modes))
-               (not (smart-cursor-color--evil-manages-cursor-p)))
-      (let ((color (smart-cursor-color--foreground-at-point)))
-        (when color
-          (let ((current (frame-parameter nil 'cursor-color)))
-            (unless (smart-cursor-color--color-equal-p color current)
-              (setq smart-cursor-color--changed t)
-              (set-cursor-color color))))))))
+(defun smart-cursor-color--remember-cursor-color (frame)
+  "Remember the cursor color of FRAME before changing it.
+Does nothing when FRAME has already been recorded."
+  (unless (assq frame smart-cursor-color--saved-colors)
+    (push (cons frame (frame-parameter frame 'cursor-color))
+          smart-cursor-color--saved-colors)))
 
-(defun smart-cursor-color--restore-cursor-color ()
-  "Restore the cursor color saved when the mode was enabled."
-  (when smart-cursor-color--changed
-    (let ((saved smart-cursor-color--saved-cursor-color)
-          (current (frame-parameter nil 'cursor-color)))
-      (cond
-       ((and (stringp saved) (not (equal saved current)))
-        (set-cursor-color saved))
-       ((and (null saved) current)
-        (set-frame-parameter nil 'cursor-color nil)))))
-  (setq smart-cursor-color--changed nil
-        smart-cursor-color--saved-cursor-color nil))
+(defun smart-cursor-color--update (&optional frame)
+  "Update the cursor color to match the foreground at point.
+FRAME defaults to the selected frame."
+  (let ((frame (or frame (selected-frame))))
+    (with-demoted-errors "smart-cursor-color: %S"
+      (when (and smart-cursor-color-mode
+                 (frame-live-p frame)
+                 (display-graphic-p frame)
+                 (not (memq major-mode smart-cursor-color-ignore-modes))
+                 (not (smart-cursor-color--evil-manages-cursor-p)))
+        (let ((color (smart-cursor-color--foreground-at-point)))
+          (when color
+            (let ((current (frame-parameter frame 'cursor-color)))
+              (unless (smart-cursor-color--color-equal-p color current)
+                (smart-cursor-color--remember-cursor-color frame)
+                (set-frame-parameter frame 'cursor-color color)))))))))
 
-(defun smart-cursor-color--on-window-selection-change (_frame)
-  "Update cursor color after the selected window changes."
-  (smart-cursor-color--update))
+(defun smart-cursor-color--restore-cursor-colors ()
+  "Restore cursor colors saved before the mode changed them."
+  (dolist (entry smart-cursor-color--saved-colors)
+    (let ((frame (car entry))
+          (saved (cdr entry)))
+      (when (frame-live-p frame)
+        (let ((current (frame-parameter frame 'cursor-color)))
+          (cond
+           ((and (stringp saved) (not (equal saved current)))
+            (set-frame-parameter frame 'cursor-color saved))
+           ((and (null saved) current)
+            (set-frame-parameter frame 'cursor-color nil)))))))
+  (setq smart-cursor-color--saved-colors nil))
+
+(defun smart-cursor-color--on-window-selection-change (frame)
+  "Update the cursor color in FRAME after its selected window changed."
+  (let ((window (frame-selected-window frame)))
+    (when (window-live-p window)
+      (with-current-buffer (window-buffer window)
+        (save-excursion
+          (goto-char (window-point window))
+          (smart-cursor-color--update frame))))))
 
 (defun smart-cursor-color--install-hooks ()
   "Install hooks used by `smart-cursor-color-mode'."
@@ -263,18 +278,16 @@ Functions are treated as color setters because they may call
   "Dynamically change cursor color to match the foreground at point.
 This is a global minor mode.  It has no visible effect on text
 terminals, where Emacs cannot set the cursor color."
-  :lighter " scc"
+  :lighter nil
   :global t
   :group 'smart-cursor-color
   (if smart-cursor-color-mode
       (progn
-        (setq smart-cursor-color--saved-cursor-color
-              (frame-parameter nil 'cursor-color))
-        (setq smart-cursor-color--changed nil)
+        (setq smart-cursor-color--saved-colors nil)
         (smart-cursor-color--install-hooks)
         (smart-cursor-color--update))
     (smart-cursor-color--remove-hooks)
-    (smart-cursor-color--restore-cursor-color)))
+    (smart-cursor-color--restore-cursor-colors)))
 
 (provide 'smart-cursor-color)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
