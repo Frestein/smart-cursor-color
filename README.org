@@ -81,6 +81,9 @@ point.  Background-only faces such as =hl-line= and =region= do not
 hide the underlying text color, so the mode works together with
 =hl-line-mode= and =global-hl-line-mode=.
 
+The color is recomputed after every command and only applied when it
+actually changes, so the cursor follows point without delays.
+
 * Customization
 
 - =smart-cursor-color-ignore-modes= :: List of major modes where the
@@ -96,10 +99,16 @@ cursor shape still use the smart cursor color.  Set
 =smart-cursor-color-respect-evil-cursor= to =nil= to always use the
 smart cursor color.
 
-* Text terminals
+* Limitations
 
-Changing the cursor color is only supported on graphical frames.  On
-text terminals the mode leaves the cursor alone.
+- Changing the cursor color is only supported on graphical frames.  On
+  text terminals the mode leaves the cursor alone.
+- The cursor color is set on the selected frame only.  When you use
+  several frames, each frame keeps the color it had when it was last
+  selected.
+- The color is resolved from faces and overlays, including `:inherit'
+  in inline face plists.  Text that is made invisible by matching the
+  background color falls back to the default foreground.
 
 * Testing
 
