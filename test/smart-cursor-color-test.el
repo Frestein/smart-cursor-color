@@ -1,5 +1,8 @@
 ;;; smart-cursor-color-test.el --- Tests for smart-cursor-color -*- lexical-binding: t; -*-
 
+;; Copyright (C) 2026 Frestein
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;;; Commentary:
 
 ;; ERT tests for smart-cursor-color.

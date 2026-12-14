@@ -1,67 +1,37 @@
-;;; smart-cursor-color.el --- Change cursor color dynamically -*- lexical-binding: t; -*-
-;;
-;; Filename: smart-cursor-color.el
-;; Description: Change cursor color dynamically at cursor or pointer.
+;;; smart-cursor-color.el --- Context-aware cursor color -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2013 7696122
+;; Copyright (C) 2026 Frestein
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
 ;; Author: 7696122
-;; Maintainer: Frestein <frestein@tuta.io>
+;; Maintainer: Frestein <fresteinart@gmail.com>
 ;; Created: Thu Oct 31 21:33:34 2013 (+0900)
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "24.3"))
-;; URL: https://github.com/7696122/smart-cursor-color/
-;; Keywords: frames, faces, convenience
-;;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;;; Commentary:
-;;
-;; Quickstart
-;;
-;; To make the mode enabled every time Emacs starts, add the following
-;; to Emacs initialisation file (~/.emacs or ~/.emacs.d/init.el):
-;;
-;; If installed from MELPA:
-;;       (smart-cursor-color-mode 1)
-;;
-;; If installed manually:
-;;       (add-to-list 'load-path "path-to-installed-directory")
-;;       (require 'smart-cursor-color)
-;;       (smart-cursor-color-mode 1)
-;;
-;; The cursor color follows the foreground color of the character at
-;; point.  Background-only faces such as `hl-line' or `region' do not
-;; hide the underlying text color, so the mode works together with
-;; `hl-line-mode' and `global-hl-line-mode'.
-;;
-;; When Evil is active, states that define their own cursor color are
-;; left alone.  States that only change the cursor shape still use the
-;; smart cursor color.  See `smart-cursor-color-respect-evil-cursor'.
-;;
-;; Changing the cursor color is only supported on graphical frames.
-;; On text terminals the mode leaves the cursor alone.
-;;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;;; Change Log:
-;;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;; This program is free software; you can redistribute it and/or
-;; modify it under the terms of the GNU General Public License as
-;; published by the Free Software Foundation; either version 3, or
-;; (at your option) any later version.
-;;
+;; Keywords: frames faces convenience
+;; URL: https://github.com/7696122/smart-cursor-color
+
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or any
+;; later version.
+
 ;; This program is distributed in the hope that it will be useful,
 ;; but WITHOUT ANY WARRANTY; without even the implied warranty of
-;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-;; General Public License for more details.
-;;
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
 ;; You should have received a copy of the GNU General Public License
-;; along with this program; see the file COPYING.  If not, write to
-;; the Free Software Foundation, Inc., 51 Franklin Street, Fifth
-;; Floor, Boston, MA 02110-1301, USA.
-;;
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; Change cursor color dynamically to match the foreground at point.
+;; The mode works with `hl-line' and Evil, and leaves the cursor alone
+;; on text terminals.  See README.org for installation and
+;; customization.
+
 ;;; Code:
 
 (defgroup smart-cursor-color nil

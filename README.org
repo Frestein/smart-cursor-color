@@ -1,39 +1,115 @@
-[[http://melpa.org/#/smart-cursor-color][file:http://melpa.org/packages/smart-cursor-color-badge.svg]]
-* smart-cursor-color-mode 
-Change cursor-color dynamically on Emacs.
-[[http://www.iterm2.com/#/section/home][iTerm2]] have `smart cursor color'.
-But GNU Emacs doesn't have this option.
-The `smart-cursor-color-mode' can make do that.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#+options: toc:nil
+#+description: Context-aware cursor color.
+#+title: 💧 smart-cursor-color
+#+author: Frestein
+#+email: fresteinart@gmail.com
 
-** Quickstart
-To make the mode enabled every time Emacs starts, add the following
-to Emacs initialisation file (~/.emacs or ~/.emacs.d/init.el):
+Change the cursor color dynamically to match the foreground color of
+the character at point.  The mode works with =hl-line=, Evil and other
+packages that use faces and overlays.
 
-- If installed from [[https://melpa.org/#/][MELPA]]
+Requires Emacs 24.3 or later.
 
-#+BEGIN_SRC emacs-lisp
-  (smart-cursor-color-mode +1)
-#+END_SRC
+* Installation
 
-- If installed manually,
-#+BEGIN_SRC emacs-lisp
-  (add-to-list 'load-path "path-to-installed-directory")
-  (require 'smart-cursor-color)
-  (smart-cursor-color-mode +1)
-#+END_SRC
+** MELPA
 
-When hl-line-mode is on,
-smart-cursor-color-mode is not work.
-So must turn off hl-line-mode.
+#+begin_src elisp
+(use-package smart-cursor-color
+  :ensure t
+  :config (smart-cursor-color-mode 1))
+#+end_src
 
-#+BEGIN_SRC emacs-lisp
-  (hl-line-mode -1)
-#+END_SRC
+** package.el
 
-But when global-hl-line-mode is on,
-smart-cursor-color-mode is work.
-#+BEGIN_SRC emacs-lisp
-  (global-hl-line-mode +1)
-  (smart-cursor-color-mode +1)
-#+END_SRC
+#+begin_src elisp
+(package-vc-install "https://github.com/7696122/smart-cursor-color"
+                    nil nil 'smart-cursor-color)
 
+(smart-cursor-color-mode 1)
+#+end_src
+
+** straight.el
+
+#+begin_src elisp
+(use-package smart-cursor-color
+  :straight (smart-cursor-color :type git :host github
+                                :repo "7696122/smart-cursor-color")
+  :config (smart-cursor-color-mode 1))
+#+end_src
+
+** Doom Emacs
+
+#+begin_src elisp
+;; packages.el
+(package! smart-cursor-color)
+#+end_src
+
+#+begin_src elisp
+;; config.el
+(use-package! smart-cursor-color
+  :hook (doom-after-init . smart-cursor-color-mode))
+#+end_src
+
+** Manual
+
+#+begin_src sh
+git clone https://github.com/7696122/smart-cursor-color.git \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/emacs/lisp/smart-cursor-color"
+#+end_src
+
+#+begin_src elisp
+(add-to-list 'load-path
+             (expand-file-name "emacs/lisp/smart-cursor-color"
+                               (or (getenv "XDG_CONFIG_HOME")
+                                   "~/.config")))
+(require 'smart-cursor-color)
+(smart-cursor-color-mode 1)
+#+end_src
+
+* Usage
+
+=smart-cursor-color-mode= is a global minor mode.  Enable it with:
+
+#+begin_src elisp
+(smart-cursor-color-mode 1)
+#+end_src
+
+The cursor color follows the foreground color of the character at
+point.  Background-only faces such as =hl-line= and =region= do not
+hide the underlying text color, so the mode works together with
+=hl-line-mode= and =global-hl-line-mode=.
+
+* Customization
+
+- =smart-cursor-color-ignore-modes= :: List of major modes where the
+  cursor color should not be changed.  Defaults to =(org-agenda-mode)=.
+- =smart-cursor-color-respect-evil-cursor= :: Whether to leave Evil's
+  state cursor color alone.  Defaults to =t=.
+
+* Evil
+
+When Evil is active, states that define their own cursor color or a
+function that sets one are left alone.  States that only change the
+cursor shape still use the smart cursor color.  Set
+=smart-cursor-color-respect-evil-cursor= to =nil= to always use the
+smart cursor color.
+
+* Text terminals
+
+Changing the cursor color is only supported on graphical frames.  On
+text terminals the mode leaves the cursor alone.
+
+* Testing
+
+Run the ERT suite with:
+
+#+begin_src sh
+emacs -Q --batch -L . -L test -l test/smart-cursor-color-test.el -f ert-run-tests-batch-and-exit
+#+end_src
+
+* License
+
+This project is distributed under the GNU General Public License v3.0
+or later.  See the [[file:LICENSE][LICENSE]] file for details.
