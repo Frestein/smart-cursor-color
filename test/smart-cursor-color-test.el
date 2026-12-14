@@ -32,11 +32,28 @@
   "Face with a background but no foreground."
   :group 'smart-cursor-color)
 
+(defun smart-cursor-color-test--color-values (color)
+  "Return RGB values for COLOR in batch mode.
+`color-values' needs a graphic frame, so tests provide their own."
+  (cond
+   ((and (stringp color)
+         (string-match
+          "\\`#\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\([[:xdigit:]]\\{2\\}\\)\\'"
+          color))
+    (list (* 257 (string-to-number (match-string 1 color) 16))
+          (* 257 (string-to-number (match-string 2 color) 16))
+          (* 257 (string-to-number (match-string 3 color) 16))))
+   ((equal color "red") '(65535 0 0))
+   ((equal color "green") '(0 65535 0))
+   (t nil)))
+
 (defmacro smart-cursor-color-test--with-graphic-frame (&rest body)
   "Run BODY with `display-graphic-p' returning non-nil."
   (declare (indent 0))
   `(cl-letf (((symbol-function 'display-graphic-p)
-              (lambda (&optional _frame) t)))
+              (lambda (&optional _frame) t))
+             ((symbol-function 'color-values)
+              #'smart-cursor-color-test--color-values))
      ,@body))
 
 (defmacro smart-cursor-color-test--with-clean-mode (&rest body)
@@ -61,46 +78,82 @@
   (should-not (smart-cursor-color--valid-color "unspecified-bg"))
   (should-not (smart-cursor-color--valid-color 'unspecified)))
 
-(ert-deftest smart-cursor-color-test-face-spec-foreground ()
-  (should (equal (smart-cursor-color--face-spec-foreground
+(ert-deftest smart-cursor-color-test-face-foreground ()
+  (should (equal (smart-cursor-color--face-foreground
                   'smart-cursor-color-test-red)
                  "#ff0000"))
-  (should (equal (smart-cursor-color--face-spec-foreground
+  (should (equal (smart-cursor-color--face-foreground
                   '(bold smart-cursor-color-test-green))
                  "#00ff00"))
-  (should (equal (smart-cursor-color--face-spec-foreground
+  (should (equal (smart-cursor-color--face-foreground
                   '(:foreground "#0000ff"))
                  "#0000ff"))
-  (should (equal (smart-cursor-color--face-spec-foreground
+  (should (equal (smart-cursor-color--face-foreground
                   '(foreground-color . "#00ff00"))
                  "#00ff00"))
-  (should (equal (smart-cursor-color--face-spec-foreground
+  (should (equal (smart-cursor-color--face-foreground
                   '((:foreground "#abcdef") smart-cursor-color-test-red))
                  "#abcdef"))
-  (should-not (smart-cursor-color--face-spec-foreground
+  (should-not (smart-cursor-color--face-foreground
                '(background-color . "#00ff00")))
-  (should-not (smart-cursor-color--face-spec-foreground
+  (should-not (smart-cursor-color--face-foreground
                '(:background "#ff0000")))
-  (should-not (smart-cursor-color--face-spec-foreground
+  (should-not (smart-cursor-color--face-foreground
                '(:foreground "unspecified-fg")))
-  (should-not (smart-cursor-color--face-spec-foreground nil)))
+  (should-not (smart-cursor-color--face-foreground nil)))
 
-(ert-deftest smart-cursor-color-test-face-spec-background ()
-  (should (equal (smart-cursor-color--face-spec-background
+(ert-deftest smart-cursor-color-test-face-background ()
+  (should (equal (smart-cursor-color--face-background
                   '(:background "#00ff00"))
                  "#00ff00"))
-  (should (equal (smart-cursor-color--face-spec-background
+  (should (equal (smart-cursor-color--face-background
                   '(background-color . "#00ff00"))
                  "#00ff00"))
-  (should-not (smart-cursor-color--face-spec-background
+  (should-not (smart-cursor-color--face-background
                '(:foreground "#ff0000")))
-  (should-not (smart-cursor-color--face-spec-background
+  (should-not (smart-cursor-color--face-background
                '(foreground-color . "#ff0000"))))
+
+(ert-deftest smart-cursor-color-test-plist-inherit ()
+  (should (equal (smart-cursor-color--face-foreground
+                  '(:inherit smart-cursor-color-test-red))
+                 "#ff0000"))
+  (should (equal (smart-cursor-color--face-foreground
+                  '(:inherit (smart-cursor-color-test-red)))
+                 "#ff0000"))
+  (should (equal (smart-cursor-color--face-foreground
+                  '(:foreground "#0000ff"
+                    :inherit smart-cursor-color-test-red))
+                 "#0000ff"))
+  (should-not (smart-cursor-color--face-foreground '(:inherit nil)))
+  (should-not (smart-cursor-color--face-foreground
+               '(:inherit smart-cursor-color-test-bg-only))))
 
 (ert-deftest smart-cursor-color-test-color-equal-p ()
   (should (smart-cursor-color--color-equal-p "#ff0000" "#ff0000"))
   (should-not (smart-cursor-color--color-equal-p "#ff0000" "#00ff00"))
-  (should-not (smart-cursor-color--color-equal-p nil "#ff0000")))
+  (should-not (smart-cursor-color--color-equal-p nil "#ff0000"))
+  (smart-cursor-color-test--with-graphic-frame
+    (should (smart-cursor-color--color-equal-p "red" "#ff0000"))
+    (should-not (smart-cursor-color--color-equal-p "nonexistent-color" "red"))))
+
+(ert-deftest smart-cursor-color-test-equivalent-color-not-reset ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face '(:foreground "red"))
+        (goto-char 2)
+        (set-frame-parameter nil 'cursor-color "#ff0000")
+        (let ((calls 0))
+          (cl-letf (((symbol-function 'set-cursor-color)
+                     (lambda (_color) (setq calls (1+ calls)))))
+            (smart-cursor-color-mode 1)
+            (should (zerop calls))
+            (smart-cursor-color--update)
+            (should (zerop calls))
+            (smart-cursor-color-mode -1)
+            (should (zerop calls))))))))
 
 (ert-deftest smart-cursor-color-test-invisible-foreground-falls-back-to-default ()
   (let ((orig-fg (face-attribute 'default :foreground))

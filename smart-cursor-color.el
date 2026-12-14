@@ -69,43 +69,48 @@ smart cursor color."
        (not (member value '("unspecified-fg" "unspecified-bg")))
        value))
 
-(defun smart-cursor-color--face-spec-attribute (spec attribute)
+(defun smart-cursor-color--face-spec-attribute (spec attribute &optional depth)
   "Return ATTRIBUTE from face SPEC, or nil.
 ATTRIBUTE is either `:foreground' or `:background'.  SPEC can be a
 face name, a list of face names, a face attribute plist, or a
 dotted (foreground-color . COLOR) / (background-color . COLOR)
-cons."
-  (let ((dotted (if (eq attribute :foreground)
+cons.  Inline face plists are followed through `:inherit'."
+  (let ((depth (or depth 0))
+        (dotted (if (eq attribute :foreground)
                     'foreground-color
                   'background-color)))
-    (cond
-     ((null spec) nil)
-     ((symbolp spec)
-      (when (facep spec)
-        (smart-cursor-color--valid-color
-         (if (eq attribute :foreground)
-             (face-foreground spec nil t)
-           (face-background spec nil t)))))
-     ((not (consp spec)) nil)
-     ((keywordp (car spec))
-      (smart-cursor-color--valid-color (plist-get spec attribute)))
-     ((eq (car spec) dotted)
-      (let ((value (cdr spec)))
-        (cond
-         ((stringp value)
-          (smart-cursor-color--valid-color value))
-         ((and (consp value) (stringp (car value)))
-          (smart-cursor-color--valid-color (car value)))
-         (t nil))))
-     ((memq (car spec) '(foreground-color background-color)) nil)
-     ((or (null (cdr spec)) (consp (cdr spec)))
-      (let ((result nil))
-        (dolist (entry spec)
-          (unless result
-            (setq result
-                  (smart-cursor-color--face-spec-attribute entry attribute))))
-        result))
-     (t nil))))
+    (when (< depth 10)
+      (cond
+       ((null spec) nil)
+       ((symbolp spec)
+        (when (facep spec)
+          (smart-cursor-color--valid-color
+           (if (eq attribute :foreground)
+               (face-foreground spec nil t)
+             (face-background spec nil t)))))
+       ((not (consp spec)) nil)
+       ((keywordp (car spec))
+        (or (smart-cursor-color--valid-color (plist-get spec attribute))
+            (smart-cursor-color--face-spec-attribute
+             (plist-get spec :inherit) attribute (1+ depth))))
+       ((eq (car spec) dotted)
+        (let ((value (cdr spec)))
+          (cond
+           ((stringp value)
+            (smart-cursor-color--valid-color value))
+           ((and (consp value) (stringp (car value)))
+            (smart-cursor-color--valid-color (car value)))
+           (t nil))))
+       ((memq (car spec) '(foreground-color background-color)) nil)
+       ((or (null (cdr spec)) (consp (cdr spec)))
+        (let ((result nil))
+          (dolist (entry spec)
+            (unless result
+              (setq result
+                    (smart-cursor-color--face-spec-attribute
+                     entry attribute (1+ depth)))))
+          result))
+       (t nil)))))
 
 (defun smart-cursor-color--face-foreground (face)
   "Return the foreground color of FACE, or nil if it is unspecified."
@@ -121,21 +126,15 @@ cons."
       (smart-cursor-color--valid-color
        (frame-parameter nil 'background-color))))
 
-(defun smart-cursor-color--face-spec-foreground (spec)
-  "Return the foreground color specified by face SPEC, or nil."
-  (smart-cursor-color--face-spec-attribute spec :foreground))
-
-(defun smart-cursor-color--face-spec-background (spec)
-  "Return the background color specified by face SPEC, or nil."
-  (smart-cursor-color--face-spec-attribute spec :background))
-
 (defun smart-cursor-color--color-equal-p (a b)
-  "Return non-nil if colors A and B are equal."
+  "Return non-nil if colors A and B are equal.
+Colors are compared by name and, on graphical frames, by RGB
+value, so that \"red\" and \"#ff0000\" count as the same color."
   (when (and (stringp a) (stringp b))
     (or (equal a b)
         (and (display-graphic-p)
-             (let ((a-values (color-values a))
-                   (b-values (color-values b)))
+             (let ((a-values (ignore-errors (color-values a)))
+                   (b-values (ignore-errors (color-values b))))
                (and a-values b-values (equal a-values b-values)))))))
 
 (defun smart-cursor-color--overlay-priority (overlay)
@@ -181,10 +180,10 @@ default foreground color."
       (dolist (spec sources)
         (unless foreground
           (setq foreground
-                (smart-cursor-color--face-spec-foreground spec)))
+                (smart-cursor-color--face-foreground spec)))
         (unless background
           (setq background
-                (smart-cursor-color--face-spec-background spec))))
+                (smart-cursor-color--face-background spec))))
       (let ((effective-background
              (or background
                  (smart-cursor-color--background-color))))
@@ -226,7 +225,7 @@ Functions are treated as color setters because they may call
       (let ((color (smart-cursor-color--foreground-at-point)))
         (when color
           (let ((current (frame-parameter nil 'cursor-color)))
-            (unless (equal color current)
+            (unless (smart-cursor-color--color-equal-p color current)
               (setq smart-cursor-color--changed t)
               (set-cursor-color color))))))))
 
