@@ -115,8 +115,17 @@ smart cursor color.
 Run the ERT suite with:
 
 #+begin_src sh
-emacs -Q --batch -L . -L test -l test/smart-cursor-color-test.el -f ert-run-tests-batch-and-exit
+make test
 #+end_src
+
+Byte-compile the sources and run package-lint and checkdoc with:
+
+#+begin_src sh
+make check
+#+end_src
+
+CI runs the tests on several Emacs versions and the static checks on
+the latest one.
 
 * License
 
