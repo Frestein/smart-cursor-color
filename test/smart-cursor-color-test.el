@@ -1,0 +1,344 @@
+;;; smart-cursor-color-test.el --- Tests for smart-cursor-color -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; ERT tests for smart-cursor-color.
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+(require 'hl-line)
+(require 'smart-cursor-color)
+
+(defvar evil-local-mode nil)
+(defvar evil-state nil)
+
+(defface smart-cursor-color-test-red
+  '((t :foreground "#ff0000"))
+  "Red test face."
+  :group 'smart-cursor-color)
+
+(defface smart-cursor-color-test-green
+  '((t :foreground "#00ff00"))
+  "Green test face."
+  :group 'smart-cursor-color)
+
+(defface smart-cursor-color-test-bg-only
+  '((t :background "#000000"))
+  "Face with a background but no foreground."
+  :group 'smart-cursor-color)
+
+(defmacro smart-cursor-color-test--with-graphic-frame (&rest body)
+  "Run BODY with `display-graphic-p' returning non-nil."
+  (declare (indent 0))
+  `(cl-letf (((symbol-function 'display-graphic-p)
+              (lambda (&optional _frame) t)))
+     ,@body))
+
+(defmacro smart-cursor-color-test--with-clean-mode (&rest body)
+  "Run BODY with a clean `smart-cursor-color-mode' state."
+  (declare (indent 0))
+  `(progn
+     (when smart-cursor-color-mode
+       (smart-cursor-color-mode -1))
+     (let ((saved (frame-parameter nil 'cursor-color)))
+       (unwind-protect
+           (progn ,@body)
+         (when smart-cursor-color-mode
+           (smart-cursor-color-mode -1))
+         (when (stringp saved)
+           (set-cursor-color saved))))))
+
+(ert-deftest smart-cursor-color-test-valid-color ()
+  (should (equal (smart-cursor-color--valid-color "#ff0000") "#ff0000"))
+  (should-not (smart-cursor-color--valid-color nil))
+  (should-not (smart-cursor-color--valid-color ""))
+  (should-not (smart-cursor-color--valid-color "unspecified-fg"))
+  (should-not (smart-cursor-color--valid-color "unspecified-bg"))
+  (should-not (smart-cursor-color--valid-color 'unspecified)))
+
+(ert-deftest smart-cursor-color-test-face-spec-foreground ()
+  (should (equal (smart-cursor-color--face-spec-foreground
+                  'smart-cursor-color-test-red)
+                 "#ff0000"))
+  (should (equal (smart-cursor-color--face-spec-foreground
+                  '(bold smart-cursor-color-test-green))
+                 "#00ff00"))
+  (should (equal (smart-cursor-color--face-spec-foreground
+                  '(:foreground "#0000ff"))
+                 "#0000ff"))
+  (should (equal (smart-cursor-color--face-spec-foreground
+                  '(foreground-color . "#00ff00"))
+                 "#00ff00"))
+  (should (equal (smart-cursor-color--face-spec-foreground
+                  '((:foreground "#abcdef") smart-cursor-color-test-red))
+                 "#abcdef"))
+  (should-not (smart-cursor-color--face-spec-foreground
+               '(background-color . "#00ff00")))
+  (should-not (smart-cursor-color--face-spec-foreground
+               '(:background "#ff0000")))
+  (should-not (smart-cursor-color--face-spec-foreground
+               '(:foreground "unspecified-fg")))
+  (should-not (smart-cursor-color--face-spec-foreground nil)))
+
+(ert-deftest smart-cursor-color-test-face-spec-background ()
+  (should (equal (smart-cursor-color--face-spec-background
+                  '(:background "#00ff00"))
+                 "#00ff00"))
+  (should (equal (smart-cursor-color--face-spec-background
+                  '(background-color . "#00ff00"))
+                 "#00ff00"))
+  (should-not (smart-cursor-color--face-spec-background
+               '(:foreground "#ff0000")))
+  (should-not (smart-cursor-color--face-spec-background
+               '(foreground-color . "#ff0000"))))
+
+(ert-deftest smart-cursor-color-test-color-equal-p ()
+  (should (smart-cursor-color--color-equal-p "#ff0000" "#ff0000"))
+  (should-not (smart-cursor-color--color-equal-p "#ff0000" "#00ff00"))
+  (should-not (smart-cursor-color--color-equal-p nil "#ff0000")))
+
+(ert-deftest smart-cursor-color-test-invisible-foreground-falls-back-to-default ()
+  (let ((orig-fg (face-attribute 'default :foreground))
+        (orig-bg (face-attribute 'default :background)))
+    (unwind-protect
+        (progn
+          (set-face-attribute 'default nil
+                              :foreground "#d8d8d8"
+                              :background "#1e1e1e")
+          (with-temp-buffer
+            (insert "hello")
+            (put-text-property 1 6 'face '(:foreground "#1e1e1e"))
+            (goto-char 2)
+            (should (equal (smart-cursor-color--foreground-at-point)
+                           "#d8d8d8")))
+          (with-temp-buffer
+            (insert "hello")
+            (put-text-property 1 6 'face
+                               '(:foreground "#1e1e1e" :background "#ffffff"))
+            (goto-char 2)
+            (should (equal (smart-cursor-color--foreground-at-point)
+                           "#1e1e1e"))))
+      (set-face-attribute 'default nil
+                          :foreground orig-fg
+                          :background orig-bg))))
+
+(ert-deftest smart-cursor-color-test-foreground-at-point-text-properties ()
+  (with-temp-buffer
+    (insert "hello world")
+    (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+    (put-text-property 7 12 'face '(:foreground "#0000ff"))
+    (goto-char 2)
+    (should (equal (smart-cursor-color--foreground-at-point) "#ff0000"))
+    (goto-char 8)
+    (should (equal (smart-cursor-color--foreground-at-point) "#0000ff"))))
+
+(ert-deftest smart-cursor-color-test-foreground-at-point-overlays ()
+  (with-temp-buffer
+    (insert "hello world")
+    (put-text-property 1 12 'face 'smart-cursor-color-test-red)
+    (let ((bg-only (make-overlay 1 12)))
+      (overlay-put bg-only 'face 'smart-cursor-color-test-bg-only)
+      (goto-char 3)
+      (should (equal (smart-cursor-color--foreground-at-point) "#ff0000"))
+      (delete-overlay bg-only))
+    (let ((fg-overlay (make-overlay 1 12)))
+      (overlay-put fg-overlay 'face 'smart-cursor-color-test-green)
+      (goto-char 3)
+      (should (equal (smart-cursor-color--foreground-at-point) "#00ff00"))
+      (delete-overlay fg-overlay))))
+
+(ert-deftest smart-cursor-color-test-hl-line-does-not-mask-text ()
+  (with-temp-buffer
+    (insert "hello world")
+    (put-text-property 1 12 'face 'smart-cursor-color-test-red)
+    (let ((hl (make-overlay 1 12)))
+      (overlay-put hl 'face 'hl-line)
+      (goto-char 3)
+      (should (equal (smart-cursor-color--foreground-at-point) "#ff0000"))
+      (delete-overlay hl))))
+
+(ert-deftest smart-cursor-color-test-font-lock-face ()
+  (with-temp-buffer
+    (insert "hello")
+    (put-text-property 1 6 'font-lock-face 'smart-cursor-color-test-green)
+    (goto-char 2)
+    (let ((font-lock-mode t))
+      (should (equal (smart-cursor-color--foreground-at-point) "#00ff00")))))
+
+(ert-deftest smart-cursor-color-test-cursor-spec-has-color-p ()
+  (should (smart-cursor-color--cursor-spec-has-color-p "#ff0000"))
+  (should (smart-cursor-color--cursor-spec-has-color-p '(box "#ff0000")))
+  (should (smart-cursor-color--cursor-spec-has-color-p '(box . "#ff0000")))
+  (should (smart-cursor-color--cursor-spec-has-color-p '(box ignore)))
+  (should-not (smart-cursor-color--cursor-spec-has-color-p 'box))
+  (should-not (smart-cursor-color--cursor-spec-has-color-p '(bar . 2)))
+  (should-not (smart-cursor-color--cursor-spec-has-color-p '(box . 4)))
+  (should-not (smart-cursor-color--cursor-spec-has-color-p nil)))
+
+(ert-deftest smart-cursor-color-test-evil-manages-cursor ()
+  (let ((evil-local-mode t)
+        (evil-state 'normal)
+        (smart-cursor-color-respect-evil-cursor t))
+    (cl-letf (((symbol-function 'evil-state-property)
+               (lambda (state _prop &optional _value)
+                 (cond
+                  ((eq state 'normal) 'box)
+                  ((eq state 'emacs) '(box ignore))
+                  ((eq state 'insert) '(bar . 2))
+                  (t nil)))))
+      (should-not (smart-cursor-color--evil-manages-cursor-p))
+      (setq evil-state 'emacs)
+      (should (smart-cursor-color--evil-manages-cursor-p))
+      (setq evil-state 'insert)
+      (should-not (smart-cursor-color--evil-manages-cursor-p))
+      (setq smart-cursor-color-respect-evil-cursor nil
+            evil-state 'emacs)
+      (should-not (smart-cursor-color--evil-manages-cursor-p)))))
+
+(ert-deftest smart-cursor-color-test-enable-updates-and-disable-restores ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (set-cursor-color "#111111")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))
+        (smart-cursor-color-mode -1)
+        (should (equal (frame-parameter nil 'cursor-color) "#111111"))))))
+
+(ert-deftest smart-cursor-color-test-update-after-face-change-at-same-point ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (set-cursor-color "#000000")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))
+        (put-text-property 1 6 'face 'smart-cursor-color-test-green)
+        (smart-cursor-color--update)
+        (should (equal (frame-parameter nil 'cursor-color) "#00ff00"))))))
+
+(ert-deftest smart-cursor-color-test-update-reapplies-after-external-change ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (set-cursor-color "#000000")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))
+        (set-cursor-color "#123456")
+        (smart-cursor-color--update)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))))))
+
+(ert-deftest smart-cursor-color-test-update-follows-point-without-delay ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello world")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (put-text-property 7 12 'face 'smart-cursor-color-test-green)
+        (goto-char 2)
+        (set-cursor-color "#000000")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))
+        (goto-char 8)
+        (smart-cursor-color--update)
+        (should (equal (frame-parameter nil 'cursor-color) "#00ff00"))))))
+
+(ert-deftest smart-cursor-color-test-ignore-modes ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (setq major-mode 'org-agenda-mode)
+        (set-cursor-color "#000000")
+        (let ((smart-cursor-color-ignore-modes '(org-agenda-mode)))
+          (smart-cursor-color-mode 1)
+          (should (equal (frame-parameter nil 'cursor-color) "#000000")))))))
+
+(ert-deftest smart-cursor-color-test-tty-does-not-change-color ()
+  (smart-cursor-color-test--with-clean-mode
+    (cl-letf (((symbol-function 'display-graphic-p)
+               (lambda (&optional _frame) nil)))
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (set-cursor-color "#000000")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#000000"))))))
+
+(ert-deftest smart-cursor-color-test-evil-state-color-wins ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (let ((evil-local-mode t)
+            (evil-state 'emacs)
+            (smart-cursor-color-respect-evil-cursor t))
+        (cl-letf (((symbol-function 'evil-state-property)
+                   (lambda (&rest _) '(box ignore))))
+          (with-temp-buffer
+            (insert "hello")
+            (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+            (goto-char 2)
+            (set-cursor-color "#ff00ff")
+            (smart-cursor-color-mode 1)
+            (should (equal (frame-parameter nil 'cursor-color) "#ff00ff"))))))))
+
+(ert-deftest smart-cursor-color-test-evil-shape-only-state-uses-smart-color ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (let ((evil-local-mode t)
+            (evil-state 'normal)
+            (smart-cursor-color-respect-evil-cursor t))
+        (cl-letf (((symbol-function 'evil-state-property)
+                   (lambda (&rest _) 'box)))
+          (with-temp-buffer
+            (insert "hello")
+            (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+            (goto-char 2)
+            (set-cursor-color "#00ff00")
+            (smart-cursor-color-mode 1)
+            (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))))))))
+
+(ert-deftest smart-cursor-color-test-evil-policy-can-be-disabled ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (let ((evil-local-mode t)
+            (evil-state 'emacs)
+            (smart-cursor-color-respect-evil-cursor nil))
+        (cl-letf (((symbol-function 'evil-state-property)
+                   (lambda (&rest _) '(box ignore))))
+          (with-temp-buffer
+            (insert "hello")
+            (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+            (goto-char 2)
+            (set-cursor-color "#ff00ff")
+            (smart-cursor-color-mode 1)
+            (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))))))))
+
+(ert-deftest smart-cursor-color-test-hooks-installed-and-removed ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (smart-cursor-color-mode 1)
+      (should (memq #'smart-cursor-color--update post-command-hook))
+      (when (boundp 'window-selection-change-functions)
+        (should (memq #'smart-cursor-color--on-window-selection-change
+                      window-selection-change-functions)))
+      (smart-cursor-color-mode -1)
+      (should-not (memq #'smart-cursor-color--update post-command-hook))
+      (when (boundp 'window-selection-change-functions)
+        (should-not (memq #'smart-cursor-color--on-window-selection-change
+                          window-selection-change-functions))))))
+
+(provide 'smart-cursor-color-test)
+;;; smart-cursor-color-test.el ends here
