@@ -7,7 +7,7 @@
 ;; Author: 7696122
 ;; Maintainer: Frestein <fresteinart@gmail.com>
 ;; Created: Thu Oct 31 21:33:34 2013 (+0900)
-;; Version: 0.1.3
+;; Version: 0.1.4
 ;; Package-Requires: ((emacs "27.1"))
 ;; Keywords: frames faces convenience
 ;; URL: https://github.com/7696122/smart-cursor-color
