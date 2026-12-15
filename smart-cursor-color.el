@@ -68,12 +68,14 @@ frame had no explicit cursor color.")
        (not (member value '("unspecified-fg" "unspecified-bg")))
        value))
 
-(defun smart-cursor-color--face-spec-attribute (spec attribute &optional depth)
+(defun smart-cursor-color--face-spec-attribute (spec attribute
+                                                &optional depth frame)
   "Return ATTRIBUTE from face SPEC, or nil.
 ATTRIBUTE is either `:foreground' or `:background'.  SPEC can be a
 face name, a list of face names, a face attribute plist, or a
 dotted (foreground-color . COLOR) / (background-color . COLOR)
-cons.  Inline face plists are followed through `:inherit'."
+cons.  Inline face plists are followed through `:inherit'.  FRAME
+defaults to the selected frame."
   (let ((depth (or depth 0))
         (dotted (if (eq attribute :foreground)
                     'foreground-color
@@ -85,13 +87,13 @@ cons.  Inline face plists are followed through `:inherit'."
         (when (facep spec)
           (smart-cursor-color--valid-color
            (if (eq attribute :foreground)
-               (face-foreground spec nil t)
-             (face-background spec nil t)))))
+               (face-foreground spec frame t)
+             (face-background spec frame t)))))
        ((not (consp spec)) nil)
        ((keywordp (car spec))
         (or (smart-cursor-color--valid-color (plist-get spec attribute))
             (smart-cursor-color--face-spec-attribute
-             (plist-get spec :inherit) attribute (1+ depth))))
+             (plist-get spec :inherit) attribute (1+ depth) frame)))
        ((eq (car spec) dotted)
         (let ((value (cdr spec)))
           (cond
@@ -107,31 +109,34 @@ cons.  Inline face plists are followed through `:inherit'."
             (unless result
               (setq result
                     (smart-cursor-color--face-spec-attribute
-                     entry attribute (1+ depth)))))
+                     entry attribute (1+ depth) frame))))
           result))
        (t nil)))))
 
-(defun smart-cursor-color--face-foreground (face)
-  "Return the foreground color of FACE, or nil if it is unspecified."
-  (smart-cursor-color--face-spec-attribute face :foreground))
+(defun smart-cursor-color--face-foreground (face &optional frame)
+  "Return the foreground color of FACE, or nil if it is unspecified.
+FRAME defaults to the selected frame."
+  (smart-cursor-color--face-spec-attribute face :foreground nil frame))
 
-(defun smart-cursor-color--face-background (face)
-  "Return the background color of FACE, or nil if it is unspecified."
-  (smart-cursor-color--face-spec-attribute face :background))
+(defun smart-cursor-color--face-background (face &optional frame)
+  "Return the background color of FACE, or nil if it is unspecified.
+FRAME defaults to the selected frame."
+  (smart-cursor-color--face-spec-attribute face :background nil frame))
 
-(defun smart-cursor-color--background-color ()
-  "Return the background color of the selected frame."
-  (or (smart-cursor-color--face-background 'default)
+(defun smart-cursor-color--background-color (&optional frame)
+  "Return the background color of FRAME, defaulting to the selected frame."
+  (or (smart-cursor-color--face-background 'default frame)
       (smart-cursor-color--valid-color
-       (frame-parameter nil 'background-color))))
+       (frame-parameter frame 'background-color))))
 
-(defun smart-cursor-color--color-equal-p (a b)
+(defun smart-cursor-color--color-equal-p (a b &optional frame)
   "Return non-nil if colors A and B are equal.
 Colors are compared by name and, on graphical frames, by RGB
-value, so that \"red\" and \"#ff0000\" count as the same color."
+value, so that \"red\" and \"#ff0000\" count as the same color.
+FRAME defaults to the selected frame."
   (when (and (stringp a) (stringp b))
     (or (equal a b)
-        (and (display-graphic-p)
+        (and (display-graphic-p frame)
              (let ((a-values (ignore-errors (color-values a)))
                    (b-values (ignore-errors (color-values b))))
                (and a-values b-values (equal a-values b-values)))))))
@@ -154,13 +159,13 @@ value, so that \"red\" and \"#ff0000\" count as the same color."
           (setq faces (append faces (list face))))))
     faces))
 
-(defun smart-cursor-color--foreground-at-point ()
+(defun smart-cursor-color--foreground-at-point (&optional frame)
   "Return the foreground color of the character at point.
 Faces from overlays and text properties are considered in display
 order.  Faces that do not specify a foreground color, such as a
 background-only `hl-line' face, are skipped.  If the resulting
 color is indistinguishable from the background, fall back to the
-default foreground color."
+default foreground color.  FRAME defaults to the selected frame."
   (let ((sources '()))
     (let ((read-face (get-char-property (point) 'read-face-name)))
       (when read-face
@@ -179,19 +184,20 @@ default foreground color."
       (dolist (spec sources)
         (unless foreground
           (setq foreground
-                (smart-cursor-color--face-foreground spec)))
+                (smart-cursor-color--face-foreground spec frame)))
         (unless background
           (setq background
-                (smart-cursor-color--face-background spec))))
+                (smart-cursor-color--face-background spec frame))))
       (let ((effective-background
              (or background
-                 (smart-cursor-color--background-color))))
+                 (smart-cursor-color--background-color frame))))
         (when (and foreground effective-background
                    (smart-cursor-color--color-equal-p foreground
-                                                      effective-background))
+                                                      effective-background
+                                                      frame))
           (setq foreground nil))
         (or foreground
-            (smart-cursor-color--face-foreground 'default))))))
+            (smart-cursor-color--face-foreground 'default frame))))))
 
 (defun smart-cursor-color--cursor-spec-has-color-p (spec)
   "Return non-nil if Evil cursor SPEC sets a color.
@@ -231,10 +237,10 @@ FRAME defaults to the selected frame."
                  (display-graphic-p frame)
                  (not (memq major-mode smart-cursor-color-ignore-modes))
                  (not (smart-cursor-color--evil-manages-cursor-p)))
-        (let ((color (smart-cursor-color--foreground-at-point)))
+        (let ((color (smart-cursor-color--foreground-at-point frame)))
           (when color
             (let ((current (frame-parameter frame 'cursor-color)))
-              (unless (smart-cursor-color--color-equal-p color current)
+              (unless (smart-cursor-color--color-equal-p color current frame)
                 (smart-cursor-color--remember-cursor-color frame)
                 (set-frame-parameter frame 'cursor-color color)))))))))
 
@@ -254,12 +260,13 @@ FRAME defaults to the selected frame."
 
 (defun smart-cursor-color--on-window-selection-change (frame)
   "Update the cursor color in FRAME after its selected window changed."
-  (let ((window (frame-selected-window frame)))
-    (when (window-live-p window)
-      (with-current-buffer (window-buffer window)
-        (save-excursion
-          (goto-char (window-point window))
-          (smart-cursor-color--update frame))))))
+  (when (frame-live-p frame)
+    (let ((window (frame-selected-window frame)))
+      (when (window-live-p window)
+        (with-current-buffer (window-buffer window)
+          (save-excursion
+            (goto-char (window-point window))
+            (smart-cursor-color--update frame)))))))
 
 (defun smart-cursor-color--install-hooks ()
   "Install hooks used by `smart-cursor-color-mode'."
@@ -283,7 +290,6 @@ terminals, where Emacs cannot set the cursor color."
   :group 'smart-cursor-color
   (if smart-cursor-color-mode
       (progn
-        (setq smart-cursor-color--saved-colors nil)
         (smart-cursor-color--install-hooks)
         (smart-cursor-color--update))
     (smart-cursor-color--remove-hooks)

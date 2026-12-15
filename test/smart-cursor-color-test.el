@@ -181,6 +181,46 @@
       (should (equal (frame-parameter 'frame-b 'cursor-color) "#222222"))
       (should-not smart-cursor-color--saved-colors))))
 
+(ert-deftest smart-cursor-color-test-enable-twice-keeps-saved-color ()
+  (smart-cursor-color-test--with-clean-mode
+    (smart-cursor-color-test--with-graphic-frame
+      (with-temp-buffer
+        (insert "hello")
+        (put-text-property 1 6 'face 'smart-cursor-color-test-red)
+        (goto-char 2)
+        (set-frame-parameter nil 'cursor-color "#111111")
+        (smart-cursor-color-mode 1)
+        (should (equal (frame-parameter nil 'cursor-color) "#ff0000"))
+        (smart-cursor-color-mode 1)
+        (smart-cursor-color-mode -1)
+        (should (equal (frame-parameter nil 'cursor-color) "#111111"))))))
+
+(ert-deftest smart-cursor-color-test-frame-threading ()
+  (let ((frame (selected-frame))
+        (seen nil))
+    (cl-letf (((symbol-function 'face-foreground)
+               (lambda (face frame &optional _inherit)
+                 (push (list face frame) seen)
+                 "#123456"))
+              ((symbol-function 'face-background)
+               (lambda (face frame &optional _inherit)
+                 (push (list face frame) seen)
+                 nil)))
+      (with-temp-buffer
+        (insert "hello")
+        (goto-char 2)
+        (should (equal (smart-cursor-color--foreground-at-point frame)
+                       "#123456")))
+      (should seen)
+      (should (cl-every (lambda (entry) (eq (cadr entry) frame))
+                        seen)))))
+
+(ert-deftest smart-cursor-color-test-handler-ignores-dead-frame ()
+  (let ((smart-cursor-color--saved-colors nil))
+    (cl-letf (((symbol-function 'frame-live-p) (lambda (_frame) nil)))
+      (should-not (smart-cursor-color--on-window-selection-change
+                   'dead-frame)))))
+
 (ert-deftest smart-cursor-color-test-invisible-foreground-falls-back-to-default ()
   (let ((orig-fg (face-attribute 'default :foreground))
         (orig-bg (face-attribute 'default :background)))
